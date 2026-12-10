@@ -5,7 +5,7 @@
  * - Spielstände liegen im localStorage und werden hier nie gelesen, verändert oder gelöscht.
  * Neue Version veröffentlicht? VERSION hochzählen, dann werden alte Datei-Caches entfernt.
  */
-const VERSION = 'penu-v1';
+const VERSION = 'penu-v2';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png', '/icons/icon-maskable-512.png'];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
