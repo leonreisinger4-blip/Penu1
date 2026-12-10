@@ -1,0 +1,19 @@
+{
+  "name": "penu",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Penu – The Never Ending Downfall. Satirisches Pflege- und Sammelspiel als installierbare Web-App.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^15.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  }
+}
