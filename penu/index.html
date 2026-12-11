@@ -639,6 +639,20 @@ nav button.on{color:var(--yel)}
 .empty{color:var(--mute);margin:4px 14px 10px;font-size:14px}
 #toast{position:absolute;left:50%;top:70px;transform:translateX(-50%) translateY(-20px);background:#1d1529;border:2px solid var(--yel);color:var(--ink);border-radius:14px;padding:10px 14px;font-weight:800;z-index:60;opacity:0;transition:.3s;pointer-events:none;width:max-content;max-width:90%;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%)}
+#notes{position:absolute;left:10px;right:10px;top:calc(66px + env(safe-area-inset-top,0px));z-index:49;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.pnote{pointer-events:auto;width:100%;max-width:440px;box-sizing:border-box;background:rgba(29,21,41,.95);border:1px solid #3a2e52;border-left:4px solid var(--yel);border-radius:12px;padding:7px 10px 8px;color:var(--ink);font-size:13px;line-height:1.35;box-shadow:0 6px 18px #0006;transition:opacity .35s,transform .35s;animation:noteIn .3s ease-out}
+.pnote.bad{border-left-color:#ff6b5a}
+.pnote.out{opacity:0;transform:translateY(-10px)}
+.pnote .nb{display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:900;letter-spacing:.08em;color:var(--yel);text-transform:uppercase}
+.pnote.bad .nb{color:#ff8a7a}
+.pnote .nb i{font-style:normal;color:#ffffff99}
+.pnote .nt{font-weight:800}
+.pnote .nx{opacity:.85}
+.pnote .chg{margin:4px 0 0;gap:4px}
+.pnote .chg span{font-size:11px;padding:1px 6px;background:#ffffff12}
+.pnote .chg .up{color:#7be08f}.pnote .chg .dn{color:#ff8a7a}
+@keyframes noteIn{from{opacity:0;transform:translateY(-10px)}}
+
 #toast.gold{background:linear-gradient(135deg,#ffe48a,#d4a017);color:#2a1a00;border-color:#fff}
 #ending{position:absolute;inset:0;background:#06040a;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
 #ending svg{width:100%;max-width:340px;height:auto;flex:none}
@@ -715,7 +729,7 @@ button.bk{color:inherit;font:inherit;width:100%}
 </style>
 <div id="modal" hidden><div class="mbox" id="mbox"></div></div>
 <div id="sheet" hidden><div class="sbox" id="sbox"></div></div>
-<div id="toast"></div>
+<div id="toast"></div><div id="notes" aria-live="polite"></div>
 <div id="ending" hidden></div>
 </div>
 
@@ -872,12 +886,35 @@ function news(t){t=nmz(t);s.log.unshift(t);s.log=s.log.slice(0,30);$('#tick').te
 let toastT=0;
 function toast(t,gold){const el=$('#toast');el.textContent=nmz(t);el.className='on'+(gold?' gold':'');clearTimeout(toastT);toastT=setTimeout(()=>el.className=gold?'gold':'',gold?3200:2200)}
 
+
+/* Dezente Meldungen: blockieren nichts, verschwinden von selbst, gleiche Sache wird zusammengefasst */
+const NOTE_LAST={},NOTE_HOLD=[];
+const inGame=()=>(view=='jump'&&J&&J.run&&!J.pause)||(view=='ninja'&&N&&N.run&&!N.pause)||(['pman','snake','dash'].includes(view)&&ARC.running());
+function note(o){
+ const now=Date.now(),k=o.key||o.t;
+ if(o.cd&&NOTE_LAST[k]&&now-NOTE_LAST[k]<o.cd*1000)return;
+ NOTE_LAST[k]=now;
+ if(inGame()||mOpen){const i=NOTE_HOLD.findIndex(x=>(x.key||x.t)==k);if(i>=0)NOTE_HOLD.splice(i,1);NOTE_HOLD.push(o);if(NOTE_HOLD.length>3)NOTE_HOLD.shift();return}
+ showNote(o);
+}
+function showNote(o){
+ noteTop();const box=$('#notes'),k=o.key||o.t;let el=[...box.children].find(x=>x.dataset.k==k&&!x.classList.contains('out'));
+ const html=`<div class="nb"><span>${o.ban||'PENU-NEWS'}</span><i></i></div><div class="nt">${nmz(o.t||'')}</div>${o.x?`<div class="nx">${nmz(o.x)}</div>`:''}${o.res||''}`;
+ if(el){el.dataset.n=(+el.dataset.n||1)+1;el.innerHTML=html;el.querySelector('.nb i').textContent='×'+el.dataset.n;clearTimeout(el._t)}
+ else{el=document.createElement('div');el.className='pnote'+(o.bad?' bad':'');el.dataset.k=k;el.dataset.n=1;el.innerHTML=html;el.onclick=()=>noteOut(el);box.appendChild(el);
+  while(box.querySelectorAll('.pnote:not(.out)').length>2)noteOut(box.querySelector('.pnote:not(.out)'))}
+ el._t=setTimeout(()=>noteOut(el),o.ms||(o.res?5200:4200));
+}
+function noteTop(){const box=$('#notes'),bars=$('#bars');let t='';if(view=='home'&&bars&&bars.offsetParent){t=Math.round(bars.getBoundingClientRect().bottom-$('#app').getBoundingClientRect().top+8)+'px'}box.style.top=t}
+function noteOut(el){if(!el||el.classList.contains('out'))return;clearTimeout(el._t);el.classList.add('out');setTimeout(()=>el.remove(),380)}
+function noteFlush(){if(inGame()||mOpen)return;while(NOTE_HOLD.length)showNote(NOTE_HOLD.shift())}
+
 /* Modal-Warteschlange */
 const Q=[];let mOpen=false;
 function modal(o){Q.push(o);if(!mOpen)nextM()}
 function nextM(){
  const o=Q.shift();
- if(!o){mOpen=false;$('#modal').hidden=true;return}
+ if(!o){mOpen=false;$('#modal').hidden=true;setTimeout(noteFlush,250);return}
  mOpen=true;const m=$('#mbox');m.className='mbox'+(o.cls?' '+o.cls:'');
  m.innerHTML=`<div class="mban${o.bad?' bad':''}">${o.ban||'PENU-NEWS'}</div>${o.art?`<div class="mart">${ART[o.art]()}</div>`:''}${o.artH||''}<h2>${nmz(o.t)}</h2><p>${nmz(o.x)}</p><div id="mres">${nmz(o.res||'')}</div><div class="mbtns"><button class="btn" id="mgo">${o.r?'Und dann?':(o.btn||'Okay')}</button></div>`;
  $('#modal').hidden=false;
@@ -908,7 +945,7 @@ function buyInv(it,dealer){
  let p=it.p;if(dealer&&s.deal.id==it.id)p=Math.round(p*.8);
  if(!pay(p))return;s.inv[it.id]=(s.inv[it.id]||0)+1;s.buy[it.id]=(s.buy[it.id]||0)+1;sfx('buy');
  if(dealer){s.dBuys++;s.dSpent+=p;s.bought[it.id]=(s.bought[it.id]||0)+1;$('#squote').textContent=pick(['„Gute Wahl. Ich hab nichts gesehen.“','„Beehren Sie uns bald wieder. Sie müssen.“','„Garantiert zu 40 % fiktiv.“','„Umtausch ausgeschlossen. Wie bei Penus Leben.“'])}
- else toast(it.n+' liegt im Inventar.');
+
  render();save();renderShop();renderDealer();
 }
 function drink(id,auto){
@@ -928,10 +965,10 @@ function activate(id){
  addE(it.e);
  say(pick(THINK.high));poke();
  if(SUBS.every(x=>s.act[x.id]>0)){if(!s.tsDone){s.tsRun=true;toast('VOLLGAS! Jetzt überleben, bis alles abklingt.',true)}setTimeout(()=>discover('totaltau','Aus Penus Vollgas-Nacht hat sich etwas niedergeschlagen. Auf dem Boden. Und in der Wissenschaft.'),900)}
- modal({ban:'SCHORSCHS WARE',t:it.n,x:it.d,res:diff(b),btn:'Oh nein.'});
+ note({key:'sub',ban:'SCHORSCHS WARE',t:it.n+' aktiviert',res:diff(b)});
  render();save();
 }
-function wear(id){s.outfit=id;s.wear.top=s.wear.bot=id;s.wear.costume=null;applyLook();const o=OUT.find(x=>x.id==id);s.rep=cl(Math.max(s.rep,repTarget()*.6));toast('Penu trägt jetzt: '+o.n);render();save();if(!$('#sheet').hidden)openInv()}
+function wear(id){s.outfit=id;s.wear.top=s.wear.bot=id;s.wear.costume=null;applyLook();const o=OUT.find(x=>x.id==id);s.rep=cl(Math.max(s.rep,repTarget()*.6));render();save();if(!$('#sheet').hidden)openInv()}
 function buyOut(o){if(!avail(o.id))return;if(!pay(o.p))return;s.owned.push(o.id);s.buy[o.id]=(s.buy[o.id]||0)+1;sfx('buy');wear(o.id);say(o.rep>=70?pick(THINK.posh):'Ich seh aus wie ein Steuerberater. Gruselig.');renderShop()}
 
 /* ---------- TICK ---------- */
@@ -962,15 +999,15 @@ function tick(){
  if(s.autoCd>0)s.autoCd--;
  if(s.happy<15&&s.autoCd<=0){
   s.autoCd=25;const have=ALLA.filter(a=>s.inv[a.id]>0);
-  if(have.length){const a=pick(have);drink(a.id,true);news(`Penu war unglücklich und hat heimlich ${a.n} aus dem Inventar getrunken.`);toast(`Penu hat deinen ${a.n} getrunken!`)}
-  else if(s.coins>=15){s.coins-=15;booze(15);addE({happy:15,life:-5});news('Penu war unglücklich und hat 15 Münzen am Kiosk umgesetzt.');toast('Penu ist zum Kiosk gegangen. Mit deinem Geld.')}
+  if(have.length){const a=pick(have);drink(a.id,true);news(`Penu war unglücklich und hat heimlich ${a.n} aus dem Inventar getrunken.`);note({key:'auto',cd:120,bad:1,ban:'HEIMLICH',t:`Penu hat deinen ${a.n} getrunken.`})}
+  else if(s.coins>=15){s.coins-=15;booze(15);addE({happy:15,life:-5});news('Penu war unglücklich und hat 15 Münzen am Kiosk umgesetzt.');note({key:'auto',cd:120,bad:1,ban:'HEIMLICH',t:'Penu ist zum Kiosk gegangen. Mit deinem Geld.',x:'−15 Münzen'})}
   else{booze(10);addE({happy:10,life:-4});news('Penu hat beim Kiosk angeschrieben. Auf deinen Namen.')}
   s.cats++;sfx('gulp');
  }
  // Kerngesund -> Rückfall
- if(s.life>=99.5&&!s.atFull){s.atFull=true;s.fulls++;s.relapse=10;toast(`Penu ist kerngesund! (${s.fulls}×) Wie lange wohl?`)}
+ if(s.life>=99.5&&!s.atFull){s.atFull=true;s.fulls++;s.relapse=10;note({key:'fit',ban:'GESUNDHEIT',t:`Penu ist kerngesund! (${s.fulls}×)`,x:'Wie lange wohl?'})}
  if(s.life<80)s.atFull=false;
- if(s.relapse>0&&--s.relapse==0){s.relapse=-1;if(!mOpen||Q.length<3)modal({cat:1,bad:1,ban:'RÜCKFALL',art:'tv',t:'Penu feiert seine Gesundheit',x:'100 % Leben! Penu hat beschlossen, das gebührend zu feiern.',r:'Mit einer Flasche Billigfusel. Und noch einer. Und mit Günther.',a:s=>{s.life=cl(s.life-45);booze(50);s.happy=cl(s.happy+30)}})}
+ if(s.relapse>0&&--s.relapse==0){s.relapse=-1;const b=snap();s.cats++;s.life=cl(s.life-45);booze(50);s.happy=cl(s.happy+30);note({key:'relapse',bad:1,ban:'RÜCKFALL',t:'Penu feiert seine Gesundheit',x:'Mit einer Flasche Billigfusel. Und noch einer. Und mit Günther.',res:diff(b)});news('Rückfall: Penu feiert seine Gesundheit. Mit Billigfusel und Günther.')}
  // Zusammenbruch
  if(s.life<=0){
   s.life=35;const half=Math.floor(s.coins*(has('fell')?.05:.15));s.coins-=half;s.act={};s.cats++;
@@ -985,16 +1022,20 @@ function tick(){
  if(--s.nextEv<=0&&!mOpen){s.nextEv=35+Math.floor(R()*35);fire()}
  if(--newsT<=0){newsT=16;news(pick(NEWS))}
  if(--thinkT<=0){thinkT=9+Math.floor(R()*5);think()}
+ if(NOTE_HOLD.length)noteFlush();
  if(secT%5==0)save();
  checkT();render();
 }
+const EVBIG=new Set(['gala']);let evRecent=[];
 function fire(){
- const pool=EV.filter(e=>!e.c||e.c(s));let tot=pool.reduce((a,e)=>a+e.w,0),r=R()*tot,e=pool[0];
+ let pool=EV.filter(e=>!e.c||e.c(s));const fresh=pool.filter(e=>!evRecent.includes(e.id));if(fresh.length)pool=fresh;let tot=pool.reduce((a,e)=>a+e.w,0),r=R()*tot,e=pool[0];
  for(const x of pool){r-=x.w;if(r<=0){e=x;break}}
- s.evSeen[e.id]=1;
+ s.evSeen[e.id]=1;evRecent=[e.id,...evRecent].slice(0,4);
  const ex=typeof e.x=='function'?e.x(s):e.x,er=typeof e.r=='function'?e.r(s):e.r;
- modal({ban:e.ban,bad:e.bad,art:e.artP?null:e.art,artH:e.artP?`<div class="disc">${petSvg(e.artP)}</div>`:'',t:e.t,x:ex,r:er,a:e.a,cat:e.bad});
- news(ex.replace(/<[^>]*>/g,''));
+ if(EVBIG.has(e.id)){modal({ban:e.ban,bad:e.bad,art:e.artP?null:e.art,artH:e.artP?`<div class="disc">${petSvg(e.artP)}</div>`:'',t:e.t,x:ex,r:er,a:e.a,cat:e.bad});news(ex.replace(/<[^>]*>/g,''));return}
+ const b=snap();e.a&&e.a(s);if(e.bad)s.cats++;
+ note({key:'ev_'+e.id,ban:e.ban,bad:e.bad,t:e.t,x:`${ex} ${er||''}`,res:diff(b),ms:6500});sfx(e.bad?'bad':'buy');
+ news(`${ex} ${er||''}`.replace(/<[^>]*>/g,''));render();save();
 }
 
 /* ---------- RENDER ---------- */
@@ -1058,7 +1099,7 @@ $('#v-shop').addEventListener('click',e=>{const b=e.target.closest('button');if(
  if(b.dataset.o)buyOut(OUT.find(x=>x.id==b.dataset.o));
  if(b.dataset.raw)buyInv(RAW.find(x=>x.id==b.dataset.raw));
  if(b.dataset.wbuy2){buyWard(b.dataset.wbuy2);renderShop()}
- if(b.dataset.wwear){const w=WARD.find(x=>x.id==b.dataset.wwear);s.wear[w.slot]=w.id;if(w.slot=='costume')s.wear.head=null;if(w.slot=='head')s.wear.costume=null;applyLook();render();save();toast(`${w.n} angezogen.`);renderShop()}
+ if(b.dataset.wwear){const w=WARD.find(x=>x.id==b.dataset.wwear);s.wear[w.slot]=w.id;if(w.slot=='costume')s.wear.head=null;if(w.slot=='head')s.wear.costume=null;applyLook();render();save();renderShop()}
  if(b.dataset.gonode2)goNode(b.dataset.gonode2);
  if(b.dataset.golab){larea=b.dataset.golab;go('lab')}
 });
@@ -1106,7 +1147,7 @@ function go(v){
  if(view=='jump'&&v!='jump'&&J&&J.run&&!J.pause){J.pause=true;$('#jpause').hidden=false}
  if(view=='ninja'&&v!='ninja'&&N&&N.run&&!N.pause){N.pause=true;$('#npause').hidden=false}
  if(['pman','snake','dash'].includes(view)&&v!=view)ARC.pauseAll();
- view=v;const nv=['jump','ninja','pman','snake','dash'].includes(v)?'games':v=='lab'||v=='pets'||v=='style'?'home':v;$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==nv));
+ view=v;setTimeout(noteFlush,50);const nv=['jump','ninja','pman','snake','dash'].includes(v)?'games':v=='lab'||v=='pets'||v=='style'?'home':v;$$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==nv));
  if(v=='games'){const ct=cowTxt();$('#hubJ').textContent='Rekord '+fmt(s.hi)+' m'+(ct?' · '+ct:'');$('#hubN').textContent='Rekord '+fmt(s.nHi)+' Punkte'+(ct?' · '+ct:'');$('#hubPM').textContent='Rekord '+fmt(s.ar.pm.hi)+' · Level '+s.ar.pm.lvMax;$('#hubSN').textContent='Rekord '+fmt(Math.max(0,...Object.values(s.ar.sn.hi)))+' · Länge '+s.ar.sn.maxLen;$('#hubBD').textContent='Rekord '+fmt(s.ar.bd.hi)+' · '+fmt(s.ar.bd.maxDist)+' m'}
  if(v=='casino')renderCasino();
  if(v=='lab')renderLab();
@@ -1226,12 +1267,11 @@ $('#jcash').onclick=()=>{au();if(!J||J.cashed)return;J.cashed=true;s.mgEarn.jump
 function cashOut(tot,dbl){
  cowCount(dbl);
  s.coins+=tot;s.earned+=tot;s.rounds++;bumpCoins();sfx('coin');
- const rd=rawDrop(1+Math.floor(R()*2),'Nach der Minispielrunde');if(rd)toast('Rohstoffe gefunden: '+rd);
+ rawDrop(1+Math.floor(R()*2),'Nach der Minispielrunde');
  if(s.rounds>=3||(s.rounds>=2&&R()<.5)){
   s.rounds=0;const b=snap();const loss=Math.floor(s.coins*(.3+R()*.3)*(has('spar')?.5:1));s.coins-=loss;booze(25);addE({happy:20,life:-8});s.cats++;
   const t=R()<.5?SABO[0]:pick(SABO);news(t);
-  modal({bad:1,ban:'EILMELDUNG',art:'money',t,x:`Penu hat ${fmt(loss)} Münzen heimlich für Alkohol ausgegeben.`,res:diff(b),btn:'Natürlich hat er das.',sound:'bad'});
-  setTimeout(()=>{const a=$('#mbox .mart');a&&a.classList.add('go')},300);
+  note({key:'sabo',bad:1,ban:'EILMELDUNG',t,x:`Penu hat ${fmt(loss)} Münzen heimlich für Alkohol ausgegeben.`,res:diff(b),ms:6500});sfx('bad');
  }
  checkT();render();save();
 }
@@ -1593,7 +1633,6 @@ const RAW=[
  RW('zucker','Zucker',10,'#f8f4ee','cube','Weiß, süß, aus dem Café geschmuggelt. Würfelweise.'),
  RW('kraeuter','Kräuter',20,'#3a8a3a','leaf','Aus dem Stadtpark. Einige davon sind nur Rasen.'),
  RW('kartoffeln','Kartoffeln',12,'#c8a060','blob','Knollen mit Charakter. Eine sieht aus wie Günther.'),
- RW('zuckerrohr','Zuckerrohr',30,'#9ad06a','cane','Lange grüne Stangen. Penu benutzt eine davon als Spazierstock.'),
  RW('wacholder','Wacholder',30,'#3a4a9a','grape','Kleine blaue Beeren. Penu hält sie für Heidelbeeren mit Attitüde.'),
  RW('agave','Agave',45,'#4ab0a0','leaf','Eine stachelige Pflanze aus dem Baumarkt-Gartencenter. Ausstellungsstück.'),
  RW('eichenfass','Eichenfass',60,'#8a5a2a','barrel','Ein kleines Fass. Penu wohnt manchmal darin.')
@@ -1650,7 +1689,7 @@ const mmss=t=>{t=Math.max(0,Math.ceil(t));const h=Math.floor(t/3600),m=Math.floo
 const durTxt=t=>t<120?Math.round(t)+' s':Math.round(t/60)+' Min';
 const RARN={g:'Gewöhnlich',s:'Selten',x:'Geheim',z:'Zufallsfund'};
 const has=id=>!!(s.tree&&s.tree[id]);
-const FREE=new Set(['bier','fusel','jogging']);
+const FREE=new Set(['bier','fusel','jogging','zucker']);
 const isDisc=id=>!!s.disc[id];
 const avail=id=>FREE.has(id)||!!s.disc[id];
 const SPECIAL=[
@@ -1723,17 +1762,17 @@ const NODES=[
  ND('port','wein',5,1,'Portwein',2200,720,['cabernet','brennerei'],['portwein','chateaukarton'],'Wein, verstärkt mit Weinbrand. Braucht Wissen aus der Schnapsforschung.',{it:{trauben:3,zucker:2}}),
  ND('brennerei','hoch',0,1,'Schnapsbrennerei',300,90,['gerste'],['kartoffeln','kornkumpel'],'Ein Kochtopf und viel Comic-Physik. Braucht Wissen über Gerste.'),
  ND('wodka','hoch',1,0,'Wodka',400,120,['brennerei'],['wodka','kraeuterkater'],'Klar wie Wasser, wirkt wie Ausreden.',{it:{kartoffeln:2}}),
- ND('zuckerrohr','hoch',1,2,'Zuckerrohr',350,120,['brennerei'],['zuckerrohr'],'Penu findet Zuckerrohr im Baumarkt. Er dachte, es sei Bambus.'),
+ ND('zuckerrohr','hoch',1,2,'Zuckerbrennerei',350,120,['brennerei'],['zucker'],'Penu lernt, dass man aus Zucker Schnaps brennen kann. Den Würfelzucker aus dem Café hat er sofort in den Kochtopf geworfen.',{it:{zucker:2}}),
  ND('gin','hoch',2,0,'Gin',600,180,['wodka'],['wacholder','gin'],'Wodka mit Wacholder. Penu fühlt sich britisch.'),
  ND('likoer','hoch',2,1,'Kräuterlikör',550,180,['wodka','stadtpark'],['likoer','pfefferpeitsche'],'Braucht Kräuter aus dem Stadtpark. Und Mut.',{it:{kraeuter:2}}),
- ND('rum','hoch',2,2,'Rum',600,180,['zuckerrohr'],['rum','kronkorkenrum','seemannsgarn'],'Aus Zuckerrohr. Penu trägt seitdem eine Augenklappe.',{it:{zuckerrohr:2}}),
+ ND('rum','hoch',2,2,'Rum',600,180,['zuckerrohr'],['rum','kronkorkenrum','seemannsgarn'],'Aus Zucker gebrannt. Penu trägt seitdem eine Augenklappe.',{it:{zucker:3}}),
  ND('eichen','hoch',3,1,'Fassreifung',900,300,['gin','rum'],['eichenfass','whisky','bahnhofmalt','highlandhobo'],'Zeit plus Holz gleich Geschmack. Penu hat nur Holz.'),
  ND('brandy','hoch',4,0,'Brandy',1000,360,['eichen','rot'],['brandy','doenerkorn'],'Gebrannter Wein. Braucht Rotwein-Wissen.',{it:{trauben:2,eichenfass:1}}),
  ND('whisky2','hoch',4,1,'Lange Fassreifung',1800,600,['eichen'],['torfmoor','vierzig'],'Jahrzehnte im Fass. Penu wartet ungeduldig daneben.',{it:{eichenfass:2,gerste:3}}),
  ND('tequila','hoch',4,2,'Tequila',1100,360,['eichen'],['agave','tequila'],'Agave aus dem Gartencenter. Der Verkäufer ruft die Polizei. Wegen der Agave.'),
  ND('absinth','hoch',5,0,'Absinth',2400,720,['brandy','likoer'],['absinth','feuerwasser'],'Die grüne Fee. Penu hat sie gesehen. Sie hat ihm Geld geschuldet.',{it:{kraeuter:4}}),
  ND('champ','hoch',5,1,'Champagner',2600,720,['eichen','weiss'],['champ','sektpfaend','prestige'],'Perlende Eleganz. Braucht Weißwein-Wissen.',{it:{trauben:3,zucker:2}}),
- ND('rumleg','hoch',5,2,'Rum-Legenden',2200,600,['rum','tequila'],['bermuda'],'Geschichten von verschollenen Fässern. Alle erfunden.',{it:{zuckerrohr:3}}),
+ ND('rumleg','hoch',5,2,'Rum-Legenden',2200,600,['rum','tequila'],['bermuda'],'Geschichten von verschollenen Fässern. Alle erfunden.',{it:{zucker:4}}),
  ND('hausm','hoch',6,0,'Penus Hausmarke',3000,900,['absinth'],['haus'],'Alles in einer Badewanne. Rein spielerisch, rein fiktiv, rein grauenhaft.'),
  ND('cuvee','hoch',6,1,'Cuvée-Kunst',6000,1200,['champ','port'],['cuvee'],'Die Krönung des Schaumweins. Braucht Portwein-Wissen.',{it:{eichenfass:2}}),
  ND('radler','mix',0,0,'Radler',200,60,['biergrund'],['radler','dosenradler'],'Bier plus Limo. Braucht Biergrundlagen.'),
@@ -2016,8 +2055,8 @@ TROPH=[
  T('neuklam','kl','Neue Klamotten','Kaufe dein erstes neues Outfit.',s=>np(s.owned.length-1,1)),
  T('modep','kl','Modepuppe','Kaufe Luxusmode.',s=>np(s.owned.includes('luxus')?1:0,1)),
  T('garderobe','kl','Volle Garderobe','Besitze alle 6 Outfits.',s=>lp(()=>OUT,x=>s.owned.includes(x.id)),{req:['modep'],items:()=>OUT.map(x=>x.id)}),
- T('rohst','sa','Rohstoffkenner','Entdecke alle 12 Rohstoffe.',s=>lp(()=>RAW,x=>avail(x.id)),{items:()=>RAW.map(x=>x.id)}),
- T('rohlager','sa','Rohstofflager','Habe alle 12 Rohstoffe gleichzeitig im Inventar.',s=>lp(()=>RAW,x=>s.inv[x.id]>0),{req:['rohst'],items:()=>RAW.map(x=>x.id)}),
+ T('rohst','sa','Rohstoffkenner','Entdecke alle 11 Rohstoffe.',s=>lp(()=>RAW,x=>avail(x.id)),{items:()=>RAW.map(x=>x.id)}),
+ T('rohlager','sa','Rohstofflager','Habe alle 11 Rohstoffe gleichzeitig im Inventar.',s=>lp(()=>RAW,x=>s.inv[x.id]>0),{req:['rohst'],items:()=>RAW.map(x=>x.id)}),
  T('kram','sa','Kramkiste','Sammle alle Mitbringsel des Hundes.',s=>{const L=COLL.find(c=>c.id=='junk').list();return lp(()=>L,x=>itemKnown(x))},{req:['messie']}),
  T('kurios','sa','Kuriositätenkabinett','Sammle alle besonderen Gegenstände.',s=>lp(()=>SPECIAL.map(x=>({...x,cat:'spec'})),x=>x.k(s))),
  T('kunst','ev','Kunstbanause','Ruiniere eine Kunstgala.',s=>np(s.galas,1)),
@@ -2182,7 +2221,7 @@ function petStage(){
  $('#st-cow').classList.toggle('ready',!!s.cowReady);
 }
 function petAnim(id){const el={parrot:'#g-parrot',dog:'#st-dog',cat:s.catSpot=='box'?'#st-catbox':'#g-cathead',seacow:'#st-cow'}[id];const e=$(el);if(!e)return;e.classList.remove('act');void e.getBoundingClientRect();e.classList.add('act');setTimeout(()=>e.classList.remove('act'),900)}
-function petSay(id,t){toast(t);news(t);petAnim(id)}
+function petSay(id,t){news(t);petAnim(id)}
 ['dog','cow','catbox'].forEach(k=>$('#st-'+k).addEventListener('click',e=>{e.stopPropagation();au();const id=k=='cow'?'seacow':k=='catbox'?'cat':k;sfx('poke');petAnim(id);say(`${petName(id)}: ${pick(PETLINES[id])}`)}));
 
 /* Papagei */
@@ -2196,8 +2235,7 @@ function parrotAct(){
  else if(r<.93){c=Math.max(15,s.coins*(.06+R()*.1));msg=pick(['Dein Papagei hat dich gerade ausgeraubt. Diesmal richtig.',`${petName('parrot')} hat ein ganzes Bündel Münzen in sein Nest getragen.`,'Penu wurde von seinem eigenen Haustier bestohlen. Schon wieder.'])}
  else{c=Math.max(30,s.coins*(.2+R()*.15));msg='Der Papagei hat dein Erspartes in den Gulli geworfen.';big=true}
  c=parrotSteal(c);sfx('bad');
- if(big&&!mOpen)modal({bad:1,ban:'RAUBÜBERFALL',artH:`<div class="disc">${petSvg('parrot')}</div>`,t:'Der Gulli-Coup',x:msg,res:`<div class="chg"><span class="dn">Münzen −${fmt(c)}</span></div><p class="res">${petName('parrot')} schaut unschuldig. Er hat noch eine Münze im Schnabel.</p>`,btn:'Böser Vogel.'});
- else toast(`${msg} −${fmt(c)} Münzen`);
+ if(big)note({key:'parrot',bad:1,ban:'RAUBÜBERFALL',t:'Der Gulli-Coup',x:msg,res:`<div class="chg"><span class="dn">Münzen −${fmt(c)}</span></div>`});
  news(`${msg} (−${fmt(c)} Münzen)`);petAnim('parrot');
 }
 function parrotGame(f,msgFn){if(s.pets.parrot&&s.coins>0&&R()<f/2700){const c=parrotSteal(3+R()*9);if(c){msgFn(`${petName('parrot')} klaut ${c} Münzen aus deinem Geldbeutel!`);sfx('bad');news(`${petName('parrot')} hat während des Minispiels ${c} Münzen geklaut.`)}}}
@@ -2694,7 +2732,7 @@ g.gameOver=why=>{const st=g.st;s.ar.bd.runs++;s.ar.bd.maxDist=Math.max(s.ar.bd.m
  st.bring=Math.floor(st.beers/20);
  const R=mgReward('bd',sc+st.bons*40+st.golds*60+st.specs*400,st.time,rec),tot=R.tot;
  finish(g,why=='Aufgegeben'?'AUFGEGEBEN':'GECRASHT',[['Grund',why],['Strecke',fmt(Math.floor(st.dist))+' m'],['Punkte',fmt(sc)+(rec?' · Rekord!':''),rec],['Bierflaschen',st.beers],['Goldene Flaschen',st.golds],['Pfandbons',st.bons],...(st.specs?[['Spezialflaschen',st.specs,1]]:[]),...(st.bring?[['Bier fürs Inventar',`+${st.bring} Bier`,1]]:[]),...R.rows],tot)};
-g.onCash=()=>{const st=g.st;if(st.bring){s.inv.bier=(s.inv.bier||0)+st.bring;s.buy.bier=s.buy.bier||0;toast(`${st.bring} Bier liegen jetzt im Inventar.`)}};
+g.onCash=()=>{const st=g.st;if(st.bring){s.inv.bier=(s.inv.bier||0)+st.bring;s.buy.bier=s.buy.bier||0;news(`${st.bring} Bier liegen jetzt im Inventar.`)}};
 g.hiTxt=()=>`Rekord ${fmt(s.ar.bd.hi)} · weiteste Strecke ${fmt(s.ar.bd.maxDist)} m`;
 g.idle=()=>{HY=g.LH*.3;BY=g.LH-26;LANEW=g.LW*.29;if(!g.st)g.newGame(),g.st.zone=0;g.draw()};
 /* Zeichnen */
@@ -3054,13 +3092,18 @@ function mgReward(game,perf,secs,rec){
  return{tot,rows,tier,r};
 }
 const rowsHTML=rows=>rows.map(([a,b,c])=>`<div class="jrow"${c?' style="color:var(--yel)"':''}><span>${a}</span><b>${b}</b></div>`).join('');
+/* Alte Spielstände: Zuckerrohr wird zu Zucker (nichts geht verloren) */
+function migSugar(){
+ for(const m of [s.inv,s.buy])if(m&&m.zuckerrohr){m.zucker=(m.zucker||0)+m.zuckerrohr;delete m.zuckerrohr}
+ if(s.inv)delete s.inv.zuckerrohr;if(s.disc)delete s.disc.zuckerrohr;
+}
 /* ---------- START ---------- */
-migrateV3();ensureLook();applyLook();
+migrateV3();migSugar();ensureLook();applyLook();
 if(s.t){const el=Math.min(1800,(Date.now()-s.t)/1000);
  if(el>60){const b=snap();s.food=cl(s.food-el*.08);s.drink=cl(s.drink-el*.11);s.happy=cl(s.happy-el*.08);s.act={};
   const have=ALLA.filter(a=>s.inv[a.id]>0);let extra='Er hat die Zeit genutzt, um nichts zu tun. Gründlich.';
   if(have.length){const a=pick(have);s.inv[a.id]--;booze(a.dr);addE(a.e);extra=`Er hat in deiner Abwesenheit ${a.n} aus dem Inventar getrunken. Er sagt, er hätte „nur dran gerochen“.`}
-  modal({ban:'WÄHREND DU WEG WARST',t:'Penu hat dich vermisst',x:'Also, nicht wirklich. '+extra,res:diff(b),btn:'Ich bin wieder da.'});
+  setTimeout(()=>note({key:'away',ban:'WÄHREND DU WEG WARST',t:'Penu hat dich vermisst. Also, nicht wirklich.',x:extra,res:diff(b),ms:7000}),600);
  }}
 else modal({ban:'WILLKOMMEN',art:'tv',t:'Das ist Penu.',x:'Kümmere dich um ihn. Füttere ihn, verdiene Münzen im Sprungspiel, kauf ihm schicke Kleidung. Sammle alle Trophäen.',res:'<p class="res">Spoiler: Es wird nichts bringen. Penu bleibt Penu.</p>',btn:'Wird schon.'});
 news('Penu ist wach. Leider.');render();renderShop();renderDealer();renderTroph();save();
